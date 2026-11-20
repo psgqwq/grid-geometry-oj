@@ -35,7 +35,7 @@ export async function api(path, { method = 'GET', data, key, keepalive = false }
   const headers = {};
   if (data !== undefined) headers['Content-Type'] = 'application/json';
   if (key) headers.Authorization = 'Bearer ' + key;
-  const response = await fetch(path, {
+  const response = await fetch(new URL('.' + path, import.meta.url), {
     method, headers, keepalive, body: data === undefined ? undefined : JSON.stringify(data),
   });
   const result = await response.json();

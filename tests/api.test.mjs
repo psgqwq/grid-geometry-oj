@@ -47,7 +47,7 @@ const correct = { M: 's1', N: 's5' };
 test('启动入口隔离选手站点和本机后台', async () => {
   const cli = spawn(process.execPath, [fileURLToPath(new URL('../server/index.mjs', import.meta.url))], {
     env: { ...process.env, OJ_HOST: '127.0.0.1', OJ_PORT: '0', OJ_ADMIN_PORT: '0',
-      OJ_DB: ':memory:', OJ_ADMIN_KEY: key, OJ_SECURE_COOKIE: '0' },
+      OJ_DB: ':memory:', OJ_ADMIN_KEY: key, OJ_SECURE_COOKIE: '1', OJ_COOKIE_PATH: '/grid/', OJ_RATE_LIMIT: '1' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   const closed = once(cli, 'close');
@@ -66,6 +66,7 @@ test('启动入口隔离选手站点和本机后台', async () => {
     });
     const home = await fetch(url);
     assert.equal(home.status, 200);
+    assert.match(home.headers.get('set-cookie'), /Path=\/grid\/;.*; Secure/);
     const html = await home.text();
     assert.match(html, /<title>格点作图<\/title>/);
     assert.match(html, /<span>格点作图<\/span><\/a>/);
@@ -83,6 +84,15 @@ test('启动入口隔离选手站点和本机后台', async () => {
     assert.equal((await fetch(adminUrl + '/admin.js')).status, 200);
     assert.equal((await fetch(adminUrl + '/api/admin/problems')).status, 401);
     assert.equal((await fetch(adminUrl + '/api/admin/problems', { headers: admin })).status, 200);
+    // Invalid request bodies exercise admission control without consuming engine time.
+    const submit = ip => fetch(url + path + '/submissions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-grid-client-ip': ip }, body: '{}',
+    });
+    for (let i = 0; i < 12; i++) assert.equal((await submit('192.0.2.100')).status, 400);
+    const throttled = await submit('192.0.2.100');
+    assert.equal(throttled.status, 429);
+    assert.match(throttled.headers.get('retry-after'), /^\d+$/);
+    assert.equal((await submit('192.0.2.101')).status, 400);
   } finally {
     clearTimeout(timer);
     cli.kill();

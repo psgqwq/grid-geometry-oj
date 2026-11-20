@@ -1,0 +1,7 @@
+[Unit]
+Description=Resource limits for grid geometry calculations
+
+[Slice]
+CPUQuota=100%
+MemoryMax=256M
+TasksMax=24

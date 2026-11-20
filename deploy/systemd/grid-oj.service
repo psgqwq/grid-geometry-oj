@@ -1,0 +1,44 @@
+[Unit]
+Description=Grid geometry online judge
+Requires=grid-geometry.socket
+After=grid-geometry.socket
+
+[Service]
+User=grid-oj
+Group=grid-oj
+WorkingDirectory=/opt/grid-oj/current
+ExecStart=/opt/grid-oj/runtime/bin/node /opt/grid-oj/current/server/index.mjs
+Environment=OJ_HOST=127.0.0.1
+Environment=OJ_PORT=42173
+Environment=OJ_ADMIN_PORT=42174
+Environment=OJ_DB=/var/lib/grid-oj/geometry.sqlite
+Environment=OJ_GEOMETRY_SOCKET=/run/grid-geometry.sock
+Environment=OJ_SECURE_COOKIE=1
+Environment=OJ_COOKIE_PATH=/grid/
+Environment=OJ_RATE_LIMIT=1
+Environment=OJ_LOG_ADMIN_KEY=0
+StateDirectory=grid-oj
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+ProtectProc=invisible
+PrivateDevices=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+TasksMax=48
+MemoryMax=320M
+CPUQuota=75%
+
+[Install]
+WantedBy=multi-user.target

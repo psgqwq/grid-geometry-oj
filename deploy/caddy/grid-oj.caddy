@@ -1,0 +1,15 @@
+@grid-root {
+	host psgqwq.tech
+	path /grid
+}
+redir @grid-root /grid/ 308
+@grid-app {
+	host psgqwq.tech
+	path /grid/*
+}
+handle @grid-app {
+	uri strip_prefix /grid
+	reverse_proxy 127.0.0.1:42173 {
+		header_up X-Grid-Client-IP {http.request.remote.host}
+	}
+}

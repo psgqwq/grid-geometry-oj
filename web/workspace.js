@@ -108,7 +108,7 @@ export async function mountWorkspace(container, reference = null) {
     picker.append(item);
   }
   if (id) picker.value = id;
-  picker.addEventListener('change', () => { location.href = '/?p=' + encodeURIComponent(picker.value); });
+  picker.addEventListener('change', () => { location.search = '?p=' + encodeURIComponent(picker.value); });
   get('#problem-title').textContent = problem.title;
   markdown(get('#statement'), problem.statement);
   const restorePrevious = get('#restore-previous');

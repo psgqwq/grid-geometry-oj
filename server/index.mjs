@@ -1,10 +1,11 @@
 import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { isIP } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
 import { demo, demoReferenceConstruction } from './problems.mjs';
 import { compileScene, gridCoordinates, InputError, payloadFields, validateProblem, validateProgress } from './schema.mjs';
@@ -79,11 +80,42 @@ function checkOrigin(req) {
   }
 }
 
+function publicRateLimiter() {
+  const windowMs = 10000;
+  const clients = new Map();
+  let resetAt = 0;
+  let total = 0;
+  return (req, path) => {
+    const now = Date.now();
+    if (now >= resetAt) {
+      resetAt = now + windowMs;
+      clients.clear();
+      total = 0;
+    }
+    const forwarded = req.headers['x-grid-client-ip'];
+    const address = req.socket.remoteAddress === '127.0.0.1' &&
+      typeof forwarded === 'string' && isIP(forwarded) ? forwarded : req.socket.remoteAddress;
+    const counts = clients.get(address) || { requests: 0, submissions: 0 };
+    const submit = req.method === 'POST' && path.endsWith('/submissions');
+    if (total >= 180 || counts.requests >= 65 || (submit && counts.submissions >= 12)) {
+      return Math.ceil((resetAt - now) / 1000);
+    }
+    total++;
+    counts.requests++;
+    if (submit) counts.submissions++;
+    clients.set(address, counts);
+    return 0;
+  };
+}
+
 export function createApp({
   dbPath = process.env.OJ_DB || join(root, 'data', 'geometry.sqlite'),
   adminKey = process.env.OJ_ADMIN_KEY,
   separateAdmin = false,
 } = {}) {
+  const cookiePath = process.env.OJ_COOKIE_PATH || '/';
+  if (!/^\/(?:[a-z0-9_-]+\/)*$/i.test(cookiePath)) throw new Error('OJ_COOKIE_PATH 无效');
+  const limitPublic = process.env.OJ_RATE_LIMIT === '1' ? publicRateLimiter() : null;
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -160,7 +192,7 @@ export function createApp({
     if (token && sameSecret(token[2], signature(token[1]))) return token[1];
     const id = randomBytes(16).toString('hex');
     const secure = req.socket.encrypted || process.env.OJ_SECURE_COOKIE === '1' ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `geometry_session=${id}.${signature(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${secure}`);
+    res.setHeader('Set-Cookie', `geometry_session=${id}.${signature(id)}; HttpOnly; SameSite=Lax; Path=${cookiePath}; Max-Age=31536000${secure}`);
     return id;
   }
 
@@ -413,7 +445,16 @@ export function createApp({
       const adminRoute = path === '/admin' || path === '/admin.js' ||
         path === '/api/admin' || path.startsWith('/api/admin/');
       if (adminRoute && !allowAdmin) return json(res, 404, { error: '页面不存在' });
-      if (path.startsWith('/api/')) return await api(req, res, path);
+      if (path.startsWith('/api/')) {
+        if (!allowAdmin && limitPublic && ['POST', 'PUT'].includes(req.method)) {
+          const retry = limitPublic(req, path);
+          if (retry) {
+            res.setHeader('Retry-After', retry);
+            return json(res, 429, { error: '请求过于频繁，请稍后再试。' });
+          }
+        }
+        return await api(req, res, path);
+      }
       const asset = types.get(path);
       if (!asset || req.method !== 'GET') return json(res, 404, { error: '页面不存在' });
       if (asset[0] === 'index.html') participant(req, res);
@@ -449,7 +490,8 @@ export function createApp({
   return { server, adminServer, adminKey };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await start();
+if (process.argv[1] && existsSync(process.argv[1]) &&
+    import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await start();
 
 async function start() {
   if (!existsSync(executable)) {
@@ -467,5 +509,7 @@ async function start() {
   ]);
   console.log(`作图工作台 · http://${host}:${server.address().port}`);
   console.log(`本地题目编辑器 · http://127.0.0.1:${adminServer.address().port}/admin`);
-  if (!process.env.OJ_ADMIN_KEY) console.log(`本地管理员密钥 ${adminKey}`);
+  if (!process.env.OJ_ADMIN_KEY && process.env.OJ_LOG_ADMIN_KEY !== '0') {
+    console.log(`本地管理员密钥 ${adminKey}`);
+  }
 }

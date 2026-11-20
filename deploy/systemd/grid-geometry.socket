@@ -1,0 +1,15 @@
+[Unit]
+Description=Private socket for the grid geometry engine
+
+[Socket]
+ListenStream=/run/grid-geometry.sock
+SocketUser=root
+SocketGroup=grid-oj
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+Backlog=8
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target
