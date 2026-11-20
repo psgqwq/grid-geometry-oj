@@ -21,7 +21,9 @@ node scripts/build.mjs
 node server/index.mjs
 ```
 
-打开 [作图工作台](http://127.0.0.1:4173/) 或 [题目编辑器](http://127.0.0.1:4173/admin)。服务首次启动时创建管理员密钥，后续启动沿用数据库中的密钥，启动终端会显示密钥。也可以通过 `OJ_ADMIN_KEY` 设置。SQLite 数据默认保存在 `data/geometry.sqlite`。
+打开 [作图工作台](http://127.0.0.1:4173/)。从运行服务的电脑上打开 [题目编辑器](http://127.0.0.1:4174/admin)，再输入管理员密钥。服务首次启动时创建密钥，后续启动沿用数据库中的密钥，启动终端会显示密钥。也可以通过 `OJ_ADMIN_KEY` 设置。SQLite 数据默认保存在 `data/geometry.sqlite`。
+
+作图端口的后台页面、后台脚本和管理 API 均返回 404。后台端口只监听 `127.0.0.1`。需要通过反向代理发布作图站点时，只代理作图端口。
 
 Windows 工具链缺失时，可在 MSYS2 UCRT64 终端安装依赖。
 
@@ -29,7 +31,7 @@ Windows 工具链缺失时，可在 MSYS2 UCRT64 终端安装依赖。
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-mpfr mingw-w64-ucrt-x86_64-gmp
 ```
 
-Debian 或 Ubuntu 对应的系统包为 `g++`、`libmpfr-dev`、`libgmp-dev`。构建可用 `CXX` 指定编译器。服务支持 `OJ_HOST`、`OJ_PORT`、`OJ_DB`、`OJ_ADMIN_KEY` 和 `OJ_SECURE_COOKIE`。
+Debian 或 Ubuntu 对应的系统包为 `g++`、`libmpfr-dev`、`libgmp-dev`。构建可用 `CXX` 指定编译器。作图站点可用 `OJ_HOST`、`OJ_PORT` 配置，后台端口可用 `OJ_ADMIN_PORT` 设置。服务也支持 `OJ_DB`、`OJ_ADMIN_KEY` 和 `OJ_SECURE_COOKIE`。
 
 ## 样题与操作
 

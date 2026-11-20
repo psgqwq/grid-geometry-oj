@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -78,7 +79,11 @@ function checkOrigin(req) {
   }
 }
 
-export function createApp({ dbPath = process.env.OJ_DB || join(root, 'data', 'geometry.sqlite'), adminKey = process.env.OJ_ADMIN_KEY } = {}) {
+export function createApp({
+  dbPath = process.env.OJ_DB || join(root, 'data', 'geometry.sqlite'),
+  adminKey = process.env.OJ_ADMIN_KEY,
+  separateAdmin = false,
+} = {}) {
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -399,12 +404,15 @@ export function createApp({ dbPath = process.env.OJ_DB || join(root, 'data', 'ge
     throw new InputError('不支持该请求', 405);
   }
 
-  const server = createServer({ requestTimeout: 12000, headersTimeout: 7000, maxHeaderSize: 8192 }, async (req, res) => {
+  async function handleRequest(req, res, allowAdmin) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
+      const adminRoute = path === '/admin' || path === '/admin.js' ||
+        path === '/api/admin' || path.startsWith('/api/admin/');
+      if (adminRoute && !allowAdmin) return json(res, 404, { error: '页面不存在' });
       if (path.startsWith('/api/')) return await api(req, res, path);
       const asset = types.get(path);
       if (!asset || req.method !== 'GET') return json(res, 404, { error: '页面不存在' });
@@ -419,24 +427,45 @@ export function createApp({ dbPath = process.env.OJ_DB || join(root, 'data', 'ge
         json(res, 500, { error: '服务器暂时无法完成计算' });
       }
     }
-  });
-  server.on('close', () => db.close());
-  return { server, adminKey };
+  }
+  const options = { requestTimeout: 12000, headersTimeout: 7000, maxHeaderSize: 8192 };
+  const server = createServer(options, (req, res) => handleRequest(req, res, !separateAdmin));
+  const listeners = [server];
+  const adminServer = separateAdmin ? createServer(options, (req, res) => {
+    const port = req.socket.localPort;
+    if (req.headers.host !== '127.0.0.1:' + port &&
+        !(port === 80 && req.headers.host === '127.0.0.1')) {
+      return json(res, 404, { error: '页面不存在' });
+    }
+    return handleRequest(req, res, true);
+  }) : null;
+  if (adminServer) listeners.push(adminServer);
+  let openServers = listeners.length;
+  for (const listener of listeners) {
+    listener.on('close', () => {
+      if (--openServers === 0) db.close();
+    });
+  }
+  return { server, adminServer, adminKey };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) start();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await start();
 
-function start() {
+async function start() {
   if (!existsSync(executable)) {
     console.error('请先运行 node scripts/build.mjs');
     process.exitCode = 1;
     return;
   }
-  const { server, adminKey } = createApp();
+  const { server, adminServer, adminKey } = createApp({ separateAdmin: true });
   const host = process.env.OJ_HOST || '127.0.0.1';
   const port = Number(process.env.OJ_PORT || 4173);
-  server.listen(port, host, () => {
-    console.log(`几何作图 OJ · http://${host}:${server.address().port}`);
-    if (!process.env.OJ_ADMIN_KEY) console.log(`本地管理员密钥 ${adminKey}`);
-  });
+  const adminPort = Number(process.env.OJ_ADMIN_PORT || 4174);
+  await Promise.all([
+    once(server.listen(port, host), 'listening'),
+    once(adminServer.listen(adminPort, '127.0.0.1'), 'listening'),
+  ]);
+  console.log(`作图工作台 · http://${host}:${server.address().port}`);
+  console.log(`本地题目编辑器 · http://127.0.0.1:${adminServer.address().port}/admin`);
+  if (!process.env.OJ_ADMIN_KEY) console.log(`本地管理员密钥 ${adminKey}`);
 }

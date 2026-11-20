@@ -2,7 +2,7 @@ import { node } from './core.js';
 
 const shell = document.querySelector('#app');
 const admin = location.pathname === '/admin';
-document.querySelector(admin ? '#admin-link' : '#practice-link').setAttribute('aria-current', 'page');
+if (!admin) document.querySelector('#practice-link').setAttribute('aria-current', 'page');
 
 try {
   if (admin) await (await import('./admin.js')).mountAdmin(shell);

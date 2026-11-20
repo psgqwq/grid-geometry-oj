@@ -44,23 +44,24 @@ const visibility = (c, id, published = true) =>
 const payload = (ops = [], extra = {}, revision = 1) => ({ revision, ir: { version: 1, ops }, ...extra });
 const correct = { M: 's1', N: 's5' };
 
-test('README 的启动入口提供实际页面', async () => {
+test('启动入口隔离选手站点和本机后台', async () => {
   const cli = spawn(process.execPath, [fileURLToPath(new URL('../server/index.mjs', import.meta.url))], {
-    env: { ...process.env, OJ_HOST: '127.0.0.1', OJ_PORT: '0', OJ_DB: ':memory:', OJ_ADMIN_KEY: key, OJ_SECURE_COOKIE: '0' },
+    env: { ...process.env, OJ_HOST: '127.0.0.1', OJ_PORT: '0', OJ_ADMIN_PORT: '0',
+      OJ_DB: ':memory:', OJ_ADMIN_KEY: key, OJ_SECURE_COOKIE: '0' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   const closed = once(cli, 'close');
   let stdout = '', stderr = '', timer;
   cli.stderr.on('data', chunk => { stderr += chunk; });
   try {
-    const url = await new Promise((resolve, reject) => {
+    const [url, adminUrl] = await new Promise((resolve, reject) => {
       timer = setTimeout(() => reject(new Error('CLI 未能启动\n' + stderr)), 5000);
       cli.once('close', code => reject(new Error('CLI 提前退出 ' + code + '\n' + stderr)));
       cli.once('error', reject);
       cli.stdout.on('data', chunk => {
         stdout += chunk;
-        const match = /http:\/\/127\.0\.0\.1:\d+/.exec(stdout);
-        if (match) resolve(match[0]);
+        const origins = [...stdout.matchAll(/http:\/\/127\.0\.0\.1:\d+/g)].map(match => match[0]);
+        if (origins.length === 2) resolve(origins);
       });
     });
     const home = await fetch(url);
@@ -69,10 +70,19 @@ test('README 的启动入口提供实际页面', async () => {
     assert.match(html, /<title>格点作图<\/title>/);
     assert.match(html, /<span>格点作图<\/span><\/a>/);
     assert.doesNotMatch(html, /几何作图 OJ/);
+    assert.doesNotMatch(html, /href="\/admin"/);
     const asset = await fetch(url + '/app.js');
     assert.equal(asset.status, 200);
     assert.match(await asset.text(), /mountWorkspace/);
     assert.match(await (await fetch(url + '/workspace.js')).text(), /mountBoard/);
+    const forwarded = { ...admin, 'x-forwarded-host': new URL(adminUrl).host, 'x-forwarded-for': '127.0.0.1' };
+    for (const path of ['/admin', '/admin.js', '/api/admin/problems']) {
+      assert.equal((await fetch(url + path, { headers: forwarded })).status, 404);
+    }
+    assert.equal((await fetch(adminUrl + '/admin')).status, 200);
+    assert.equal((await fetch(adminUrl + '/admin.js')).status, 200);
+    assert.equal((await fetch(adminUrl + '/api/admin/problems')).status, 401);
+    assert.equal((await fetch(adminUrl + '/api/admin/problems', { headers: admin })).status, 200);
   } finally {
     clearTimeout(timer);
     cli.kill();

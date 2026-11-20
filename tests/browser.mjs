@@ -20,9 +20,11 @@ const binary = process.env.OJ_BROWSER || candidates.find(existsSync);
 if (!binary) throw new Error('找不到 Chrome、Chromium 或 Edge，请设置 OJ_BROWSER。');
 
 const key = 'browser-tests-admin-key';
-const { server } = createApp({ dbPath: ':memory:', adminKey: key });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const { server, adminServer } = createApp({ dbPath: ':memory:', adminKey: key, separateAdmin: true });
+const listeners = [server, adminServer];
+await Promise.all(listeners.map(listener => new Promise(resolve => listener.listen(0, '127.0.0.1', resolve))));
 const address = 'http://127.0.0.1:' + server.address().port;
+const adminAddress = 'http://127.0.0.1:' + adminServer.address().port;
 const browser = spawn(binary, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
   '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
@@ -313,7 +315,7 @@ try {
   await waitFor(() => has('[data-role="N"].filled'), '答案点刷新恢复');
   assert.equal(await text('#attempt-count'), '(2)');
 
-  const published = await fetch(address + '/api/admin/problems', {
+  const published = await fetch(adminAddress + '/api/admin/problems', {
     method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
     body: JSON.stringify({ revision: 1, problem: { ...demo, title: '样题新版', referenceConstruction: demoReferenceConstruction } }),
   });
@@ -328,7 +330,7 @@ try {
   assert.ok(await has(object('s5')));
   assert.equal(await text('#attempt-count'), '(2)');
 
-  await call('Page.navigate', { url: address + '/admin' });
+  await call('Page.navigate', { url: adminAddress + '/admin' });
   await waitFor(() => has('form input[type="password"]'), '管理员登录');
   await evaluate(`document.querySelector('form input[type="password"]').value = ${JSON.stringify(key)}`);
   await click('form .primary');
@@ -407,7 +409,7 @@ try {
   await waitText(managedProblem, '已显示');
   const publicList = await (await fetch(address + '/api/problems')).json();
   assert.equal(publicList[0].id, 'browser-example');
-  const adminList = await (await fetch(address + '/api/admin/problems', { headers: { Authorization: 'Bearer ' + key } })).json();
+  const adminList = await (await fetch(adminAddress + '/api/admin/problems', { headers: { Authorization: 'Bearer ' + key } })).json();
   assert.equal(adminList[0].problem.referenceAnswer, '点选 A 即可。');
   assert.equal(adminList[0].problem.referenceConstruction.ops[0].op, 'pointInCell');
   assert.equal(adminList[0].problem.referenceConstruction.answers.X, 'A');
@@ -424,9 +426,9 @@ try {
   for (const problem of [equilateralChordProblem, semicircleAngleProblem]) {
     const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
     const request = data => ({ method: 'PUT', headers, body: JSON.stringify(data) });
-    const created = await fetch(address + '/api/admin/problems', request({ problem, revision: null }));
+    const created = await fetch(adminAddress + '/api/admin/problems', request({ problem, revision: null }));
     assert.equal(created.status, 201);
-    const shown = await fetch(address + '/api/admin/problems/' + problem.id + '/visibility', request({ published: true }));
+    const shown = await fetch(adminAddress + '/api/admin/problems/' + problem.id + '/visibility', request({ published: true }));
     assert.equal(shown.status, 200);
     await call('Page.navigate', { url: address + '/?p=' + problem.id });
     await ready();
@@ -447,8 +449,8 @@ try {
     session.close();
   }
   if (!exit && browser.pid) browser.kill();
-  await new Promise(resolve => {
-    server.close(resolve);
-    server.closeAllConnections();
-  });
+  await Promise.all(listeners.map(listener => new Promise(resolve => {
+    listener.close(resolve);
+    listener.closeAllConnections();
+  })));
 }
