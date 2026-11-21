@@ -11,6 +11,7 @@ ExecStart=/opt/grid-oj/runtime/bin/node /opt/grid-oj/current/server/index.mjs
 Environment=OJ_HOST=127.0.0.1
 Environment=OJ_PORT=42173
 Environment=OJ_ADMIN_PORT=42174
+Environment=OJ_WEB_ADMIN_ORIGIN=https://psgqwq.tech
 Environment=OJ_DB=/var/lib/grid-oj/geometry.sqlite
 Environment=OJ_GEOMETRY_SOCKET=/run/grid-geometry.sock
 Environment=OJ_SECURE_COOKIE=1

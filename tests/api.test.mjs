@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 
 const key = 'test-admin-key';
 async function start(dbPath = ':memory:') {
@@ -47,7 +48,8 @@ const correct = { M: 's1', N: 's5' };
 test('启动入口隔离选手站点和本机后台', async () => {
   const cli = spawn(process.execPath, [fileURLToPath(new URL('../server/index.mjs', import.meta.url))], {
     env: { ...process.env, OJ_HOST: '127.0.0.1', OJ_PORT: '0', OJ_ADMIN_PORT: '0',
-      OJ_DB: ':memory:', OJ_ADMIN_KEY: key, OJ_SECURE_COOKIE: '1', OJ_COOKIE_PATH: '/grid/', OJ_RATE_LIMIT: '1' },
+      OJ_DB: ':memory:', OJ_ADMIN_KEY: key, OJ_SECURE_COOKIE: '1', OJ_COOKIE_PATH: '/grid/', OJ_RATE_LIMIT: '1',
+      OJ_WEB_ADMIN_ORIGIN: 'https://psgqwq.tech' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   const closed = once(cli, 'close');
@@ -84,6 +86,27 @@ test('启动入口隔离选手站点和本机后台', async () => {
     assert.equal((await fetch(adminUrl + '/admin.js')).status, 200);
     assert.equal((await fetch(adminUrl + '/api/admin/problems')).status, 401);
     assert.equal((await fetch(adminUrl + '/api/admin/problems', { headers: admin })).status, 200);
+    const publicHost = { Host: 'psgqwq.tech' };
+    const webAuth = { ...publicHost, Authorization: 'Basic ' + Buffer.from('grid-admin:' + key).toString('base64') };
+    const proxied = (origin, route, headers) => new Promise((resolve, reject) => {
+      httpRequest(origin + route, { headers }, res => {
+        res.resume();
+        res.once('end', () => resolve(res));
+        res.once('error', reject);
+      }).once('error', reject).end();
+    });
+    for (const asset of ['/', '/admin.js', '/api/admin/problems']) {
+      const challenge = await proxied(adminUrl, asset, publicHost);
+      assert.equal(challenge.statusCode, 401);
+      assert.match(challenge.headers['www-authenticate'], /^Basic /);
+      assert.match(challenge.headers['x-robots-tag'], /noindex/);
+      const authorized = await proxied(adminUrl, asset, webAuth);
+      assert.equal(authorized.statusCode, 200);
+      assert.equal(authorized.headers['cache-control'], 'no-store');
+    }
+    assert.equal((await proxied(url, '/api/admin/problems', webAuth)).statusCode, 404);
+    assert.equal((await proxied(adminUrl, '/api/admin/problems', { ...publicHost, ...admin })).statusCode, 401);
+    assert.equal((await proxied(adminUrl, '/api/admin/problems', { ...webAuth, Origin: 'http://psgqwq.tech' })).statusCode, 403);
     // Invalid request bodies exercise admission control without consuming engine time.
     const submit = ip => fetch(url + path + '/submissions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-grid-client-ip': ip }, body: '{}',

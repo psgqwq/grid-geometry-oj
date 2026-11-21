@@ -72,15 +72,16 @@ async function body(req) {
   catch { throw new InputError('JSON 请求格式无效'); }
 }
 
-function checkOrigin(req) {
+function checkOrigin(req, expectedOrigin) {
   if (req.headers['sec-fetch-site'] === 'cross-site') throw new InputError('跨站请求未获授权', 403);
   const origin = req.headers.origin;
-  if (origin && origin !== `http://${req.headers.host}` && origin !== `https://${req.headers.host}`) {
+  const allowed = expectedOrigin ? [expectedOrigin] : [`http://${req.headers.host}`, `https://${req.headers.host}`];
+  if (origin && !allowed.includes(origin)) {
     throw new InputError('跨站请求未获授权', 403);
   }
 }
 
-function publicRateLimiter() {
+function rateLimiter(requestsPerClient = 65) {
   const windowMs = 10000;
   const clients = new Map();
   let resetAt = 0;
@@ -97,7 +98,7 @@ function publicRateLimiter() {
       typeof forwarded === 'string' && isIP(forwarded) ? forwarded : req.socket.remoteAddress;
     const counts = clients.get(address) || { requests: 0, submissions: 0 };
     const submit = req.method === 'POST' && path.endsWith('/submissions');
-    if (total >= 180 || counts.requests >= 65 || (submit && counts.submissions >= 12)) {
+    if (total >= 180 || counts.requests >= requestsPerClient || (submit && counts.submissions >= 12)) {
       return Math.ceil((resetAt - now) / 1000);
     }
     total++;
@@ -115,7 +116,13 @@ export function createApp({
 } = {}) {
   const cookiePath = process.env.OJ_COOKIE_PATH || '/';
   if (!/^\/(?:[a-z0-9_-]+\/)*$/i.test(cookiePath)) throw new Error('OJ_COOKIE_PATH 无效');
-  const limitPublic = process.env.OJ_RATE_LIMIT === '1' ? publicRateLimiter() : null;
+  const webAdmin = separateAdmin && process.env.OJ_WEB_ADMIN_ORIGIN;
+  const adminOrigin = webAdmin ? new URL(webAdmin) : null;
+  if (adminOrigin && (adminOrigin.protocol !== 'https:' || adminOrigin.origin !== webAdmin)) {
+    throw new Error('OJ_WEB_ADMIN_ORIGIN 必须是 HTTPS 来源');
+  }
+  const limitPublic = process.env.OJ_RATE_LIMIT === '1' ? rateLimiter() : null;
+  const limitAdminLogin = adminOrigin ? rateLimiter(12) : null;
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -153,6 +160,7 @@ export function createApp({
     return db.prepare('SELECT value FROM settings WHERE key = ?').get(key).value;
   }
   adminKey ||= setting('admin-key');
+  const webAuthorization = adminOrigin ? 'Basic ' + Buffer.from('grid-admin:' + adminKey).toString('base64') : null;
   const sessionKey = setting('session-key');
   const sample = validateProblem({ ...demo, referenceConstruction: demoReferenceConstruction });
   db.prepare('INSERT OR IGNORE INTO problems (id, revision, spec) VALUES (?, 1, ?)').run(demo.id, JSON.stringify(sample));
@@ -221,9 +229,9 @@ export function createApp({
     if (generation !== expected) throw new InputError('草稿已在另一处恢复，请刷新页面', 409);
   }
 
-  async function api(req, res, path) {
+  async function api(req, res, path, webAdminAccess) {
     const method = req.method;
-    checkOrigin(req);
+    checkOrigin(req, webAdminAccess ? adminOrigin.origin : null);
     if (path === '/api/problems' && method === 'GET') {
       participant(req, res);
       return json(res, 200, publishedList.all().map(row => {
@@ -232,7 +240,7 @@ export function createApp({
       }));
     }
     if (path.startsWith('/api/admin/')) {
-      requireAdmin(req);
+      if (!webAdminAccess) requireAdmin(req);
       if (path === '/api/admin/problems' && method === 'GET') {
         return json(res, 200, list.all().map(row => ({ problem: JSON.parse(row.spec),
           revision: row.revision, published: Boolean(row.published) })));
@@ -436,7 +444,7 @@ export function createApp({
     throw new InputError('不支持该请求', 405);
   }
 
-  async function handleRequest(req, res, allowAdmin) {
+  async function handleRequest(req, res, allowAdmin, webAdminAccess = false) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
@@ -446,6 +454,7 @@ export function createApp({
         path === '/api/admin' || path.startsWith('/api/admin/');
       if (adminRoute && !allowAdmin) return json(res, 404, { error: '页面不存在' });
       if (path.startsWith('/api/')) {
+        if (webAdminAccess && !adminRoute) return json(res, 404, { error: '页面不存在' });
         if (!allowAdmin && limitPublic && ['POST', 'PUT'].includes(req.method)) {
           const retry = limitPublic(req, path);
           if (retry) {
@@ -453,13 +462,13 @@ export function createApp({
             return json(res, 429, { error: '请求过于频繁，请稍后再试。' });
           }
         }
-        return await api(req, res, path);
+        return await api(req, res, path, webAdminAccess);
       }
       const asset = types.get(path);
       if (!asset || req.method !== 'GET') return json(res, 404, { error: '页面不存在' });
-      if (asset[0] === 'index.html') participant(req, res);
+      if (asset[0] === 'index.html' && !webAdminAccess) participant(req, res);
       const content = readFileSync(join(root, 'web', asset[0]));
-      res.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-cache' });
+      res.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': webAdminAccess ? 'no-store' : 'no-cache' });
       res.end(content);
     } catch (error) {
       if (error instanceof InputError) json(res, error.status, { error: error.message });
@@ -473,6 +482,19 @@ export function createApp({
   const server = createServer(options, (req, res) => handleRequest(req, res, !separateAdmin));
   const listeners = [server];
   const adminServer = separateAdmin ? createServer(options, (req, res) => {
+    if (adminOrigin && req.headers.host === adminOrigin.host) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      if (sameSecret(req.headers.authorization || '', webAuthorization)) return handleRequest(req, res, true, true);
+      if (req.headers.authorization) {
+        const retry = limitAdminLogin(req, '');
+        if (retry) {
+          res.setHeader('Retry-After', retry);
+          return json(res, 429, { error: '登录尝试过于频繁，请稍后再试。' });
+        }
+      }
+      res.setHeader('WWW-Authenticate', 'Basic realm="Grid Admin", charset="UTF-8"');
+      return json(res, 401, { error: '需要管理员身份' });
+    }
     const port = req.socket.localPort;
     if (req.headers.host !== '127.0.0.1:' + port &&
         !(port === 80 && req.headers.host === '127.0.0.1')) {

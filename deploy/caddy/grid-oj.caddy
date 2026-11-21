@@ -3,6 +3,22 @@
 	path /grid
 }
 redir @grid-root /grid/ 308
+@grid-admin-root {
+	host psgqwq.tech
+	path /admin /grid/admin
+}
+header @grid-admin-root X-Robots-Tag "noindex, nofollow"
+redir @grid-admin-root /grid/admin/ 308
+@grid-admin {
+	host psgqwq.tech
+	path /grid/admin/*
+}
+handle @grid-admin {
+	uri strip_prefix /grid/admin
+	reverse_proxy 127.0.0.1:42174 {
+		header_up X-Grid-Client-IP {http.request.remote.host}
+	}
+}
 @grid-app {
 	host psgqwq.tech
 	path /grid/*

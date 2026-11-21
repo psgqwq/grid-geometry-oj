@@ -37,7 +37,9 @@ Debian 或 Ubuntu 对应的系统包为 `g++`、`libmpfr-dev`、`libgmp-dev`。�
 
 `deploy/systemd/` 将作图服务和几何进程分开运行。Node 24 运行时从 `/opt/grid-oj/runtime/bin/node` 启动，编译后的项目位于 `/opt/grid-oj/current`，数据库由专用用户 `grid-oj` 写入 `/var/lib/grid-oj`。先启动 `grid-geometry.socket` 再启动 `grid-oj.service`，通过 `OJ_GEOMETRY_SOCKET` 连接受限的几何进程。
 
-在现有 HTTPS 虚拟主机中导入 `deploy/caddy/grid-oj.caddy`，将 `psgqwq.tech/grid/` 转发到作图端口 42173。反向代理覆盖 `X-Grid-Client-IP`，供 `OJ_RATE_LIMIT` 限制来自同一连接来源的请求。部署服务将会话 Cookie 限定在 `/grid/`。后台可通过 SSH 隧道访问，把本机回环端口 42174 转发到服务器的回环端口 42174。部署脚本 `deploy/show-admin-key.sh` 可安装在服务器的 `/opt/grid-oj/show-admin-key`，仅授权系统管理员通过 SSH 运行。云端服务的启动日志不会输出管理员密钥。
+在现有 HTTPS 虚拟主机中导入 `deploy/caddy/grid-oj.caddy`，将 `psgqwq.tech/grid/` 转发到作图端口 42173。反向代理覆盖 `X-Grid-Client-IP`，供 `OJ_RATE_LIMIT` 限制来自同一连接来源的请求。部署服务将会话 Cookie 限定在 `/grid/`。
+
+云端后台由 `OJ_WEB_ADMIN_ORIGIN` 指定允许的 HTTPS 来源。直接打开 [后台入口](https://psgqwq.tech/admin)，在浏览器登录框中输入用户名 `grid-admin`，密码填云端管理员密钥。后台页面、脚本和接口都要求认证，并禁止缓存与索引。可在服务器控制台运行 `/opt/grid-oj/show-admin-key` 读取密钥。云端服务的启动日志不会输出管理员密钥。
 
 ## 样题与操作
 

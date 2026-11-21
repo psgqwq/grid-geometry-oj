@@ -77,8 +77,12 @@ function button(name, fn, className = 'secondary') {
   return el;
 }
 
-export async function mountAdmin(container) {
+export async function mountAdmin(container, { alreadyAuthenticated = false } = {}) {
   container.className = 'admin-page';
+  if (alreadyAuthenticated) {
+    editor(container, null, await api('/api/admin/problems'));
+    return;
+  }
   const auth = node('section', 'card login-card');
   auth.append(node('h1', '', '题目编辑器'), node('p', 'muted', '使用服务端配置的管理员密钥登录。'));
   const form = node('form');
