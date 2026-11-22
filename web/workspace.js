@@ -56,7 +56,12 @@ export async function mountWorkspace(container, reference = null) {
           ${tool('select', 'cursor', '浏览', 'V')}
           ${problem.tools.line ? tool('line', 'line', '过两点作线', 'L') : ''}
           ${problem.tools.intersect ? tool('intersect', 'intersect', '求交点', 'X') : ''}
-          ${tool('free', 'point', '任取点', 'F')}
+          <button type="button" class="tool free-tool" data-mode="free" aria-controls="free-targets" aria-expanded="false" title="任取点 (F)">
+            ${icon('point')}<span>任取点</span><span class="free-tool-chevron">${icon('chevron')}</span>
+          </button>
+          <div id="free-targets" class="free-targets" role="group" aria-label="取点位置" hidden>
+            ${freeOptions.map(({ id, label }) => `<button type="button" class="secondary" data-free-target="${id}">${label}</button>`).join('')}
+          </div>
         </div>
       </section>
       <section class="card history-card" aria-labelledby="history-title">
@@ -71,9 +76,6 @@ export async function mountWorkspace(container, reference = null) {
         <div class="board-head">
           <div><h2 id="board-title">几何画板</h2><p id="tool-hint"></p></div>
           <div class="board-actions">${small('zoom-in', 'plus', '放大')}${small('zoom-out', 'minus', '缩小')}${small('fit', 'fit', '重置视图')}</div>
-        </div>
-        <div id="free-targets" class="branch-actions free-targets" role="group" aria-label="取点位置" hidden>
-          ${freeOptions.map(({ id, label }) => `<button type="button" class="secondary" data-free-target="${id}">${label}</button>`).join('')}
         </div>
         <div class="board-viewport" id="board"></div>
         <div id="branch-actions" class="branch-actions" hidden></div>
@@ -102,6 +104,8 @@ export async function mountWorkspace(container, reference = null) {
 
   const get = selector => container.querySelector(selector);
   const picker = get('#pick-problem');
+  const freeTool = get('.free-tool');
+  const freeMenu = get('#free-targets');
   for (const option of list) {
     const item = node('option', '', option.title);
     item.value = option.id;
@@ -241,7 +245,9 @@ export async function mountWorkspace(container, reference = null) {
   function chosen(role) { return Object.hasOwn(draft.answers, role.id) ? draft.answers[role.id] : null; }
 
   function render() {
-    get('#tool-hint').textContent = hint();
+    const help = get('#tool-hint');
+    help.textContent = help.title = hint();
+    if (mode !== 'free' && !freeMenu.hidden) showFreeMenu(false);
     get('#step-count').textContent = `${draft.cursor} / ${problem.maxSteps} 步`;
     get('#save-status').textContent = saveText;
     get('#board').dataset.mode = mode;
@@ -286,7 +292,6 @@ export async function mountWorkspace(container, reference = null) {
       cancel.addEventListener('click', cancelBranches);
       branches.append(cancel);
     }
-    get('#free-targets').hidden = mode !== 'free';
     for (const button of container.querySelectorAll('[data-free-target]')) {
       button.setAttribute('aria-pressed', button.dataset.freeTarget === freeTarget);
       button.disabled = working;
@@ -311,12 +316,24 @@ export async function mountWorkspace(container, reference = null) {
 
   function changeMode(next, role = null) {
     if (working || readOnly) return;
+    showFreeMenu(false);
     mode = next;
     answerRole = role;
     selected = [];
     pending = null;
     feedback();
     render();
+  }
+
+  function showFreeMenu(open) {
+    freeMenu.hidden = !open;
+    freeTool.setAttribute('aria-expanded', String(open));
+  }
+
+  function toggleFreeTool() {
+    if (working || readOnly) return;
+    if (mode !== 'free') changeMode('free');
+    showFreeMenu(freeMenu.hidden);
   }
 
   function cancelBranches() {
@@ -546,12 +563,18 @@ export async function mountWorkspace(container, reference = null) {
   if (signal?.aborted) return;
   if (start.status !== 'OK') throw new Error(resultError(start));
   objects = start.objects;
-  container.querySelectorAll('button[data-mode]').forEach(button => button.addEventListener('click', () => changeMode(button.dataset.mode)));
+  container.querySelectorAll('button[data-mode]').forEach(button => {
+    button.addEventListener('click', button === freeTool ? toggleFreeTool : () => changeMode(button.dataset.mode));
+  });
   container.querySelectorAll('[data-free-target]').forEach(button => button.addEventListener('click', () => {
     if (working) return;
     freeTarget = button.dataset.freeTarget;
     changeMode('free');
+    freeTool.focus({ preventScroll: true });
   }));
+  document.addEventListener('pointerdown', event => {
+    if (!freeMenu.hidden && !freeMenu.contains(event.target) && !freeTool.contains(event.target)) showFreeMenu(false);
+  }, { signal });
   get('#undo').addEventListener('click', () => void jump(draft.cursor - 1));
   get('#redo').addEventListener('click', () => void jump(draft.cursor + 1));
   get('#zoom-in').addEventListener('click', () => board.zoom(1.25));
@@ -587,11 +610,15 @@ export async function mountWorkspace(container, reference = null) {
       event.preventDefault();
       void jump(draft.cursor + (key === 'y' || event.shiftKey ? 1 : -1));
     } else if (key === 'escape') {
-      if (pending) cancelBranches(); else changeMode('select');
+      if (!freeMenu.hidden) {
+        showFreeMenu(false);
+        freeTool.focus({ preventScroll: true });
+      } else if (pending) cancelBranches(); else changeMode('select');
     }
     else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
       const target = { v: 'select', l: 'line', x: 'intersect', f: 'free' }[key];
-      if (target && container.querySelector(`button[data-mode="${target}"]`)) changeMode(target);
+      if (target === 'free') toggleFreeTool();
+      else if (target && container.querySelector(`button[data-mode="${target}"]`)) changeMode(target);
     }
   }, { signal });
   renderAttempts();

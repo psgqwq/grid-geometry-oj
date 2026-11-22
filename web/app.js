@@ -3,7 +3,7 @@ import { node } from './core.js';
 const shell = document.querySelector('#app');
 const webAdmin = location.pathname.endsWith('/admin/');
 const admin = webAdmin || location.pathname === '/admin';
-if (!admin) document.querySelector('#practice-link').setAttribute('aria-current', 'page');
+if (admin) document.querySelector('.topbar').hidden = false;
 if (webAdmin) {
   document.querySelector('.brand').href = '../';
   document.querySelector('#practice-link').href = '../';

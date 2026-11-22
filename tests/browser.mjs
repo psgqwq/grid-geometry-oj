@@ -132,10 +132,15 @@ try {
   const at = async (x, y) => clickAt(await world(x, y));
   const mode = name => click(`button[data-mode="${name}"]`);
   const step = n => waitFor(() => has(`[data-step="${n}"][aria-current="step"]:not(:disabled)`), '历史步骤 ' + n);
+  const boardBounds = () => evaluate(`(() => {
+    const { left, top, width, height } = document.querySelector('#board').getBoundingClientRect();
+    return [left, top + window.scrollY, width, height];
+  })()`);
 
   await call('Page.navigate', { url: address + '/' });
   await ready();
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.tools button')].map(button => button.dataset.mode)"),
+  assert.ok(await has('.topbar[hidden]'));
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.tools > button')].map(button => button.dataset.mode)"),
     ['select', 'line', 'intersect', 'free']);
   await mode('line');
   await at(.35, 4.55);
@@ -143,15 +148,24 @@ try {
   assert.ok((await text('#step-count')).startsWith('0 /'));
   assert.equal(await has(object('s1')), false);
 
+  const desktopBoard = await boardBounds();
   await mode('free');
+  assert.ok(await has('.tools #free-targets:not([hidden])'));
+  assert.deepEqual(await boardBounds(), desktopBoard);
   await at(3.7, 3.3);
   await step(1);
+  assert.ok(await has('#free-targets[hidden]'));
   await waitText('[data-step="1"]', 'PA 上任取点');
+  await mode('free');
   await click('[data-free-target="circle"]');
+  assert.ok(await has('.free-tool[aria-expanded="false"]'));
+  assert.deepEqual(await boardBounds(), desktopBoard);
   await at(1.6, 3);
   await step(2);
   await waitText('[data-step="2"]', '外接圆 上任取点');
+  await mode('free');
   await click('[data-free-target="grid"]');
+  assert.deepEqual(await boardBounds(), desktopBoard);
   await at(6.2, 4.4);
   await step(3);
   await waitText('[data-step="3"]', '格子 (6, 4) 内任取点');
@@ -303,13 +317,22 @@ try {
   if (process.env.OJ_SCREENSHOTS) {
     const result = await call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(work, 'desktop.png'), Buffer.from(result.data, 'base64'));
-    await call('Emulation.setDeviceMetricsOverride', { width: 438, height: 970, deviceScaleFactor: 1, mobile: false });
-    await waitFor(() => evaluate('window.innerWidth === 438'), '窄屏布局');
-    assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
+  }
+  await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await waitFor(() => evaluate('window.innerWidth === 390'), '窄屏布局');
+  const narrowBoard = await boardBounds();
+  await mode('free');
+  assert.ok(await has('#free-targets:not([hidden])'));
+  assert.deepEqual(await boardBounds(), narrowBoard);
+  assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
+  await click('[data-free-target="line"]');
+  assert.ok(await has('#free-targets[hidden]'));
+  assert.deepEqual(await boardBounds(), narrowBoard);
+  if (process.env.OJ_SCREENSHOTS) {
     const narrow = await call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(work, 'mobile.png'), Buffer.from(narrow.data, 'base64'));
-    await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   }
+  await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.reload');
   await ready();
   await waitFor(() => has('[data-role="N"].filled'), '答案点刷新恢复');

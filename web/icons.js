@@ -15,6 +15,7 @@ const paths = {
   point: '<circle cx="12" cy="12" r="3.5"/>',
   circle: '<circle cx="12" cy="12" r="7"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
 };
 
 export function icon(name) {

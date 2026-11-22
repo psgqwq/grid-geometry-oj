@@ -72,6 +72,7 @@ test('启动入口隔离选手站点和本机后台', async () => {
     const html = await home.text();
     assert.match(html, /<title>格点作图<\/title>/);
     assert.match(html, /<span>格点作图<\/span><\/a>/);
+    assert.match(html, /<header class="topbar" hidden>/);
     assert.doesNotMatch(html, /几何作图 OJ/);
     assert.doesNotMatch(html, /href="\/admin"/);
     const asset = await fetch(url + '/app.js');

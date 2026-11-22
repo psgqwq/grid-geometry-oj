@@ -47,7 +47,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .topbar nav { display: flex; align-items: center; gap: .25rem; }
 .topbar nav a { padding: 7px 12px; border-radius: 7px; color: var(--muted); font-weight: 650; white-space: nowrap; }
 .topbar nav a:hover { background: #f1effa; }
-.topbar nav a[aria-current] { color: var(--accent-strong); background: var(--accent-soft); }
 
 .workspace, .admin-page { margin-inline: auto; max-width: 1518px; padding: 24px; }
 .workspace { display: grid; grid-template-columns: minmax(320px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
@@ -73,11 +72,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .tools-card, .history-card { padding: 14px 15px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 9px; margin-bottom: 10px; }
 .rule { font-size: .78rem; }
-.tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.tools { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .tool { border: 1px solid var(--stroke); border-radius: 8px; color: #44426a; background: #fcfcff; min-height: 62px; padding: 6px 2px 5px; display: grid; place-items: center; align-content: center; gap: 4px; font-size: .76rem; }
 .tool:hover:not(:disabled), .secondary:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: #f3f0ff; }
 .tool[aria-pressed="true"] { border-color: #bcb0f7; color: var(--accent-strong); background: var(--accent-soft); font-weight: 700; }
 .tool svg { width: 22px; height: 22px; }
+.free-tool { position: relative; }
+.free-tool-chevron { position: absolute; top: 4px; right: 5px; display: flex; }
+.free-tool-chevron svg { width: 13px; height: 13px; }
+.free-tool[aria-expanded="true"] .free-tool-chevron { transform: rotate(180deg); }
 .icon-button { display: inline-grid; place-items: center; border: 1px solid var(--stroke); border-radius: 7px; background: #fff; color: #4e4974; width: 31px; height: 31px; flex: none; }
 .icon-button svg { width: 17px; height: 17px; }
 .history-controls, .board-actions { display: flex; gap: 5px; }
@@ -101,6 +104,9 @@ summary { cursor: pointer; color: #56536e; font-size: .86rem; font-weight: 650; 
 .board-card { overflow: hidden; }
 .board-head { min-height: 69px; padding: 11px 15px 11px 18px; display: flex; gap: 9px; align-items: center; justify-content: space-between; }
 .board-head p { color: var(--muted); font-size: .85rem; margin-top: 4px; line-height: 1.35; }
+#tool-hint {
+  height: 2.7em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .board-viewport {
   position: relative; height: clamp(380px, 58vh, 700px); overflow: hidden; background-color: #f9f9fe;
   background-image: radial-gradient(#deddeb 0.75px, transparent 0.75px);
@@ -138,7 +144,12 @@ summary { cursor: pointer; color: #56536e; font-size: .86rem; font-weight: 650; 
 #step-count { color: #4e3a9b; font-weight: 700; font-variant-numeric: tabular-nums; }
 #save-status { min-width: 64px; text-align: right; }
 .branch-actions { display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; font-size: .85rem; flex-wrap: wrap; }
-.free-targets { padding: 0 14px 9px; }
+.free-targets {
+  position: absolute; z-index: 3; top: calc(100% + 6px); right: 0;
+  display: flex; gap: 5px; padding: 5px;
+  background: #fff; border: 1px solid var(--stroke); border-radius: 9px;
+  box-shadow: 0 4px 14px #28205322; white-space: nowrap;
+}
 .free-targets .secondary[aria-pressed="true"] { background: #efedff; border-color: #a697e7; color: #413098; }
 .feedback { border: 1px solid #eac9d4; border-radius: 8px; background: #fff5f7; padding: 9px 12px; color: var(--red); overflow-wrap: anywhere; }
 .feedback.notice { color: #51428f; background: #f3f0ff; border-color: #e1dafa; }
@@ -237,6 +248,7 @@ textarea { resize: vertical; line-height: 1.55; }
   .sidebar { display: contents; }
   .problem-card { order: 0; width: 100%; }
   .tools-card { order: 1; width: 100%; }
+  .free-targets { top: auto; bottom: calc(100% + 6px); }
   .main-column { order: 2; }
   .history-card { order: 3; width: 100%; }
   .board-viewport { height: clamp(290px, 54vh, 550px); }
