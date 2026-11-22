@@ -1,0 +1,71 @@
+const construction = [
+  { id: 's1', op: 'intersect', args: ['gx:1', 'omega'], branch: 1 },
+  { id: 's2', op: 'intersect', args: ['gy:1', 'omega'], branch: 1 },
+  { id: 's3', op: 'line', args: ['s1', 's2'] },
+  { id: 's4', op: 'intersect', args: ['s3', 'AC'], branch: 0 },
+  { id: 's5', op: 'intersect', args: ['AB', 'gx:2'], branch: 0 },
+  { id: 's6', op: 'line', args: ['s5', 's4'] },
+  { id: 's7', op: 'intersect', args: ['s6', 'omega'], branch: 1 },
+  { id: 's8', op: 'line', args: ['s7', 'C'] },
+  { id: 's9', op: 'line', args: ['s4', 'B'] },
+  { id: 's10', op: 'intersect', args: ['s8', 's9'], branch: 0 },
+];
+
+export const equalAngles2019Problem = {
+  version: 1,
+  id: 'grid-equal-angles-2019',
+  title: '2019',
+  statement: [
+    '如图，在每个小正方形边长为 $1$ 的网格中，$\\triangle ABC$ 的顶点 $A$ 在格点上，$B$ 是小正方形边的中点，$\\angle ABC=50^\\circ$，$\\angle BAC=30^\\circ$。经过 $A$、$B$ 两点的圆的圆心在线段 $AC$ 上。',
+    '',
+    '请用无刻度的直尺在网格中作出点 $P$，使 $\\angle PAC=\\angle PBC=\\angle PCB$。',
+  ].join('\n'),
+  definition: [
+    '以网格左下角为原点，格长为 1。原图给定 A=(1,1)、B=(3,1/2)。射线 AC 从 AB 逆时针转 30°，射线 BC 从 BA 顺时针转 50°，两射线唯一确定 C。',
+    '由正弦定理，AC/AB=sin 50°/sin 100°=1/(2cos 50°)，所以 C=A+(√3+1/4,1−√3/4)/(2cos 50°)。',
+    '圆心是 AC 与 AB 垂直平分线的交点 O=(2+√3/12,3/4+√3/3)，半径平方为 17/12。坐标保留 170 位小数。',
+  ].join('\n'),
+  objects: [
+    { id: 'A', type: 'Point', x: '1', y: '1' },
+    { id: 'B', type: 'Point', x: '3', y: '0.5' },
+    {
+      id: 'C', type: 'Point',
+      x: '2.54176183369141223771047774786828626460339787830092402045378813071619240777690964729084508277441466334349951610163249391834054507988884333538624805479889022977518919564307',
+      y: '1.44103782459674098560231966393396929241039825713910629030710080874221014292601333808048911925976227427234532003442203680977235952946777284346518782414676916002180785658530',
+    },
+    { id: 'AB', type: 'Segment', a: 'A', b: 'B' },
+    { id: 'AC', type: 'Segment', a: 'A', b: 'C' },
+    { id: 'BC', type: 'Segment', a: 'B', b: 'C' },
+    {
+      id: 'omega', type: 'Circle', label: '已知圆',
+      x: '2.14433756729740644112728719512548936391190043781753171900465058162099441807573333642342884889643738130630217845128389191916416209124991270656763795934119780404400776932519',
+      y: '1.32735026918962576450914878050195745564760175127012687601860232648397767230293334569371539558574952522520871380513556767665664836499965082627055183736479121617603107730076',
+      radiusSquared: '17/12',
+    },
+  ],
+  grid: { xMin: 0, xMax: 5, yMin: 0, yMax: 4, points: true, intersections: true },
+  view: { xMin: -0.4, xMax: 5.4, yMin: -0.4, yMax: 4.4 },
+  tools: { line: true, intersect: true, pairs: ['linear-linear', 'linear-circle', 'circle-circle'] },
+  maxSteps: 36,
+  precision: { start: 100, max: 1000 },
+  tolerance: '0.000000000000000000000000000001',
+  answers: [{ id: 'P', type: 'Point' }],
+  alternatives: [[
+    { op: 'insideGrid', args: ['@P'] },
+    { op: 'equalAngle', args: ['@P', 'A', 'C', '@P', 'B', 'C'] },
+    { op: 'equalAngle', args: ['@P', 'B', 'C', '@P', 'C', 'B'] },
+  ]],
+  verification: { varyFreePoints: true, variants: [] },
+  referenceAnswer: [
+    '1. 分别取经过 A 的竖格线、横格线和圆的另一个交点 E、F。作 EF，与 AC 相交于 O。因为 EAF 是直角，所以 EF 为直径，O 是圆心。',
+    '2. 取 AB 与离网格左边界两格的竖格线的交点 D。作直线 DO，取从 D 经过 O 后遇到的圆上交点 Q。',
+    '3. 作直线 QC 和 OB，两直线的交点即为 P。',
+    '',
+    'D 是 AB 的中点，故 OQ 在 AB 的垂直平分线上。由 OA=OB 和 ∠BAO=30° 得知，Q 是等边三角形 ABQ 在 AC 一侧的顶点。AC 平分 ∠BAQ，所以 BC=CQ，且 ∠CBQ=∠BQC=10°。图中 C 位于 Q 和 P 之间，故 ∠PCB=20°。又因为 P 在线段 OB 上，∠PBC=50°−30°=20°。关于 OB 作镜像时 A、Q 互换，故 ∠PAC=∠PQO=30°−10°=20°。',
+    '这个参考构造取公共角为 20° 的解，评测也接受其他满足题意的点。',
+  ].join('\n'),
+  referenceConstruction: {
+    version: 1, ops: construction, cursor: construction.length,
+    hidden: [], answers: { P: 's10' }, view: null,
+  },
+};

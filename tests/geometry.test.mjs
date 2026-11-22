@@ -4,6 +4,7 @@ import { replay } from '../server/engine.mjs';
 import { compileScene, validateProblem } from '../server/schema.mjs';
 import { demo, demoConstruction, demoReferenceConstruction, demoVerification, shortestPerimeterProblem } from '../server/problems.mjs';
 import { equilateralChordProblem, semicircleAngleProblem } from '../server/added-problems.mjs';
+import { archiveProblems } from '../server/grid-archive-problems.mjs';
 import { judgeConstruction } from '../server/judge.mjs';
 
 const normal = { start: 100, max: 1000 };
@@ -101,6 +102,26 @@ test('四题参考图通过复核，碰巧正确的作图和直接点坐标被�
     { id: 's3', op: 'intersect', args: ['s2', 'BA'], branch: 0 },
   ]);
   assert.equal((await judgeConstruction(auxiliary, arbitraryGuide, { X: 's3' })).status, 'AC');
+});
+
+test('2018 至 2022 年五道题的参考作图通过评测和题目复核', async () => {
+  assert.deepEqual(archiveProblems.map(problem => problem.title), ['2018', '2019', '2020', '2021', '2022']);
+  for (const problem of archiveProblems) {
+    const { ops, answers } = validateProblem(problem).referenceConstruction;
+    const solution = ir(ops);
+    const accepted = await judgeConstruction(problem, solution, answers);
+    assert.equal(accepted.status, 'AC', problem.title + ' ' + JSON.stringify(accepted));
+    const wrong = { ...answers, [problem.answers[0].id]: 'A' };
+    const rejected = await judgeConstruction(problem, solution, wrong);
+    assert.equal(rejected.status, 'WA', problem.title + ' ' + JSON.stringify(rejected));
+  }
+
+  const rotation = archiveProblems[0];
+  const { ops, answers } = rotation.referenceConstruction;
+  assert.equal((await solve({ ...rotation, tolerance: '0' }, ops, answers)).status, 'AC');
+  const guessed = ir([{ id: 's1', op: 'pointInCell', args: ['gc:3:6'], u: '0.76', v: '0.68' }]);
+  assert.equal((await solve(rotation, guessed.ops, { P: 's1' })).status, 'AC');
+  assert.equal((await judgeConstruction(rotation, guessed, { P: 's1' })).code, 'coordinate_dependency');
 });
 
 test('直线、线段、射线及近乎平行的输入遵守各自的定义域', async () => {

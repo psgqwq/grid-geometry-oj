@@ -1,0 +1,56 @@
+const operations = [
+  { id: 's1', op: 'line', args: ['gp:1:6', 'gp:8:5'] },
+  { id: 's2', op: 'intersect', args: ['s1', 'gx:0'], branch: 0 },
+  { id: 's3', op: 'line', args: ['s2', 'gp:6:7'] },
+  { id: 's4', op: 'line', args: ['gp:5:1', 'gp:7:8'] },
+  { id: 's5', op: 'intersect', args: ['s4', 'gy:0'], branch: 0 },
+  { id: 's6', op: 'line', args: ['C', 's5'] },
+  { id: 's7', op: 'intersect', args: ['s3', 's6'], branch: 0 },
+];
+
+export const minimumRotationProblem = {
+  version: 1,
+  id: 'tianjin-2018-minimum-rotation',
+  title: '2018',
+  statement: [
+    '如图，在每个小正方形边长为 $1$ 的网格中，$\\triangle ABC$ 的顶点 $A$、$B$、$C$ 均在格点上。',
+    '',
+    "点 $P$ 在边 $BC$ 上。以 $A$ 为中心，将点 $P$ 逆时针旋转 $\\angle BAC$，得到对应点 $P'$。当 $CP'$ 最短时，请用无刻度直尺作出点 $P'$。",
+    '',
+    '完成后，在答案槽「P」选取旋转后的点 $P\'$ 并提交。',
+  ].join('\n'),
+  definition: [
+    '以网格左下角为原点。原图给定 A=(1,2)、B=(8,1)、C=(4,5)，三点均为格点。',
+    '旋转的余弦为 3/5、正弦为 4/5。边 BC 化为线段 B′C′，其中 B′=(6,7)、C′=(2/5,31/5)。',
+    'C 在 B′C′ 所在直线上的垂足落在线段内部。因此最短距离唯一取得于 P′=(94/25,167/25)。',
+  ].join('\n'),
+  referenceAnswer: [
+    '边 BC 随点 P 一起旋转成线段 B′C′。所求 P′ 是 C 在这条线段上的垂足。',
+    '',
+    '1. 在射线 AC 上找格点 B′=(6,7)。由格数得 AB′=AB=5√2，因此 B′ 是 B 的对应点。',
+    '2. 过格点 (1,6)、(8,5) 作直线，与左边界交于 T。作直线 TB′。按格数可得 T 的纵坐标是 43/7，所以 TB′ 的斜率为 1/7，恰是 BC 旋转后的方向。',
+    '3. 过格点 (5,1)、(7,8) 作直线，与下边界交于 K。按格数可得 K 的横坐标是 33/7，因此 CK 的斜率为 −7，与 TB′ 垂直。',
+    '4. 取 CK 与 TB′ 的交点为 P′。交点落在 B′C′ 内。',
+  ].join('\n'),
+  objects: [
+    { id: 'A', type: 'Point', x: '1', y: '2' },
+    { id: 'B', type: 'Point', x: '8', y: '1' },
+    { id: 'C', type: 'Point', x: '4', y: '5' },
+    { id: 'AB', type: 'Segment', a: 'A', b: 'B' },
+    { id: 'AC', type: 'Segment', a: 'A', b: 'C' },
+    { id: 'BC', type: 'Segment', a: 'B', b: 'C' },
+  ],
+  grid: { xMin: 0, xMax: 9, yMin: 0, yMax: 8, points: true, intersections: true },
+  view: { xMin: -0.48, xMax: 9.48, yMin: -0.48, yMax: 8.48 },
+  tools: { line: true, intersect: true, pairs: ['linear-linear', 'linear-circle', 'circle-circle'] },
+  maxSteps: 30,
+  precision: { start: 100, max: 1000 },
+  tolerance: '0.000000000000000000000000000001',
+  answers: [{ id: 'P', type: 'Point' }],
+  answerPoints: { P: { x: '94/25', y: '167/25' } },
+  verification: { varyFreePoints: true, variants: [] },
+  referenceConstruction: {
+    version: 1, ops: operations, cursor: operations.length,
+    hidden: [], answers: { P: 's7' }, view: null,
+  },
+};

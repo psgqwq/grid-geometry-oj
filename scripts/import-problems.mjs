@@ -8,8 +8,14 @@ import { demo, demoReferenceConstruction } from '../server/problems.mjs';
 import { validateProblem } from '../server/schema.mjs';
 
 if (!existsSync(executable)) throw new Error('请先运行 node scripts/build.mjs 编译几何引擎。');
+const args = process.argv.slice(2);
+const drafts = args[0] === '--drafts';
+if (args.length && (!drafts || args.length !== 1)) throw new Error('用法：node scripts/import-problems.mjs [--drafts]');
 const catalog = new URL('../examples/published-problems.json', import.meta.url);
-const problems = JSON.parse(readFileSync(catalog, 'utf8')).map(validateProblem);
+const selection = drafts
+  ? (await import('../server/grid-archive-problems.mjs')).archiveProblems
+  : JSON.parse(readFileSync(catalog, 'utf8'));
+const problems = selection.map(validateProblem);
 const defaultSample = validateProblem({ ...demo, referenceConstruction: demoReferenceConstruction });
 const { server, adminKey } = createApp({ adminKey: randomBytes(32).toString('hex') });
 const path = '/api/admin/problems';
@@ -31,7 +37,7 @@ try {
   const existing = await request(path);
   const currentById = new Map(existing.map(row => [row.problem.id, row]));
   const sample = currentById.get(demo.id);
-  const replaceSample = sample?.revision === 1 && isDeepStrictEqual(sample.problem, defaultSample);
+  const replaceSample = !drafts && sample?.revision === 1 && isDeepStrictEqual(sample.problem, defaultSample);
   for (const problem of problems) {
     const current = currentById.get(problem.id);
     if (current && !(problem.id === demo.id && replaceSample)) {
@@ -40,8 +46,8 @@ try {
     }
     try {
       await request(path, { problem, revision: current?.revision ?? null });
-      if (!current) await request(path + '/' + problem.id + '/visibility', { published: true });
-      console.log('已导入：' + problem.title);
+      if (!drafts && !current) await request(path + '/' + problem.id + '/visibility', { published: true });
+      console.log((drafts ? '已导入隐藏题：' : '已导入：') + problem.title);
     } catch (error) {
       throw new Error(problem.title + ' 导入失败：' + error.message, { cause: error });
     }
