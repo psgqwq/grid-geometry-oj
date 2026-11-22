@@ -11,6 +11,7 @@ import { demo, demoReferenceConstruction } from './problems.mjs';
 import { compileScene, gridCoordinates, InputError, payloadFields, validateProblem, validateProgress } from './schema.mjs';
 import { executable, replay } from './engine.mjs';
 import { applyVariant, judgeConstruction } from './judge.mjs';
+import { canonicalProblemId, migrateProblemIds } from './problem-ids.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const bodyLimit = 400 * 1024;
@@ -155,6 +156,7 @@ export function createApp({
   }
   addColumns('progress', { generation: 'INTEGER NOT NULL DEFAULT 0' });
   addColumns('problems', { published: 'INTEGER NOT NULL DEFAULT 1', sort_order: 'INTEGER NOT NULL DEFAULT 0' });
+  migrateProblemIds(db);
   function setting(key) {
     db.prepare('INSERT OR IGNORE INTO settings VALUES (?, ?)').run(key, randomBytes(32).toString('hex'));
     return db.prepare('SELECT value FROM settings WHERE key = ?').get(key).value;
@@ -279,6 +281,7 @@ export function createApp({
         const previewing = method === 'POST';
         payloadFields(input, previewing ? ['problem'] : ['problem', 'revision'], '题目请求', previewing ? ['ir', 'pair'] : []);
         const problem = validateProblem(input.problem);
+        if (canonicalProblemId(problem.id) !== problem.id) throw new InputError('此题目 ID 已迁移，请使用新 ID', 409);
         const reference = problem.referenceConstruction;
         let ir = empty;
         if (previewing && input.ir !== undefined) ir = input.ir;
@@ -327,7 +330,8 @@ export function createApp({
     }
     const match = /^\/api\/problems\/([a-z0-9-]{1,40})(?:\/(preview|probe|progress|submissions|restore))?$/.exec(path);
     if (!match) throw new InputError('接口不存在', 404);
-    const [, id, action] = match;
+    const [, requestedId, action] = match;
+    const id = canonicalProblemId(requestedId);
     const row = getPublishedProblem(id);
     const user = participant(req, res);
     const problem = JSON.parse(row.spec);
@@ -449,7 +453,8 @@ export function createApp({
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     try {
-      const path = new URL(req.url, 'http://localhost').pathname;
+      const url = new URL(req.url, 'http://localhost');
+      const path = url.pathname;
       const adminRoute = path === '/admin' || path === '/admin.js' ||
         path === '/api/admin' || path.startsWith('/api/admin/');
       if (adminRoute && !allowAdmin) return json(res, 404, { error: '页面不存在' });
@@ -466,6 +471,15 @@ export function createApp({
       }
       const asset = types.get(path);
       if (!asset || req.method !== 'GET') return json(res, 404, { error: '页面不存在' });
+      if (path === '/' && !webAdminAccess) {
+        const requestedId = url.searchParams.get('p');
+        const id = canonicalProblemId(requestedId);
+        if (id !== requestedId) {
+          url.searchParams.set('p', id);
+          res.writeHead(308, { Location: url.search, 'Cache-Control': 'no-store' });
+          return res.end();
+        }
+      }
       if (asset[0] === 'index.html' && !webAdminAccess) participant(req, res);
       const content = readFileSync(join(root, 'web', asset[0]));
       res.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': webAdminAccess ? 'no-store' : 'no-cache' });

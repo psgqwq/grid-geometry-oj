@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 
 const key = 'test-admin-key';
 async function start(dbPath = ':memory:') {
@@ -44,6 +45,70 @@ const visibility = (c, id, published = true) =>
   c.req('/api/admin/problems/' + id + '/visibility', 'PUT', { published }, admin);
 const payload = (ops = [], extra = {}, revision = 1) => ({ revision, ir: { version: 1, ops }, ...extra });
 const correct = { M: 's1', N: 's5' };
+
+test('迁移两道题的 ID，保留草稿、提交、旧版本和可见性', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'geometry-oj-rename-'));
+  const file = join(directory, 'test.sqlite');
+  let app;
+  try {
+    app = await start(file);
+    const alice = participant(app.url);
+    await alice.req('/api/problems');
+    const session = alice.cookie.split('=')[1].split('.')[0];
+    await app.close();
+    app = null;
+
+    const old = 'tianjin-2018-minimum-rotation';
+    const oldHidden = 'grid-equal-angles-2019';
+    const firstSpec = { ...demo, id: old, title: '2018' };
+    const latestSpec = { ...firstSpec, title: '2018 改版' };
+    const draft = { version: 1, ops: demoConstruction, cursor: 4, hidden: [], answers: { M: 's1' }, view: null };
+    const db = new DatabaseSync(file);
+    try {
+      const insertProblem = db.prepare('INSERT INTO problems (id, revision, spec, published, sort_order) VALUES (?, ?, ?, ?, ?)');
+      insertProblem.run(old, 2, JSON.stringify(latestSpec), 1, 9);
+      insertProblem.run(oldHidden, 1, JSON.stringify({ ...demo, id: oldHidden, title: '2019' }), 0, 10);
+      db.prepare('INSERT INTO problem_versions VALUES (?, ?, ?)').run(old, 1, JSON.stringify(firstSpec));
+      db.prepare('INSERT INTO progress(participant, problem, revision, draft) VALUES (?, ?, 1, ?)').run(session, old, JSON.stringify(draft));
+      db.prepare(`INSERT INTO submissions (id, participant, problem, revision, submitted, status, precision, steps, construction)
+        VALUES (1, ?, ?, 1, '2026-11-22T00:00:00.000Z', 'AC', 100, 5, ?)`)
+        .run(session, old, JSON.stringify({ ir: { version: 1, ops: demoConstruction }, answers: correct }));
+    } finally { db.close(); }
+
+    app = await start(file);
+    const resumed = participant(app.url, alice.cookie);
+    const canonical = '/api/problems/minimum-rotation';
+    const legacy = '/api/problems/' + old;
+    const redirect = await fetch(app.url + '/?p=' + old + '&kind=view', { redirect: 'manual' });
+    assert.equal(redirect.status, 308);
+    assert.equal(redirect.headers.get('location'), '?p=minimum-rotation&kind=view');
+    const problems = await resumed.req('/api/admin/problems', 'GET', undefined, admin);
+    assert.deepEqual(problems.body.slice(-2).map(row => [row.problem.id, row.problem.title, row.revision, row.published]),
+      [['minimum-rotation', '2018 改版', 2, true], ['equal-angles', '2019', 1, false]]);
+    assert.equal((await resumed.req('/api/problems/' + oldHidden)).status, 404);
+    assert.equal((await resumed.req('/api/problems/equal-angles')).status, 404);
+    assert.equal((await resumed.req(legacy)).body.id, 'minimum-rotation');
+    assert.deepEqual((await resumed.req(canonical + '/submissions')).body.map(row => [row.id, row.revision, row.status]), [[1, 1, 'AC']]);
+    assert.deepEqual((await resumed.req(legacy + '/progress')).body.previous, { revision: 1, steps: 4 });
+    const restored = await resumed.req(legacy + '/restore', 'POST', { revision: 2, generation: 0, source: 'draft', id: 1 });
+    assert.equal(restored.status, 200);
+    assert.deepEqual(restored.body.draft, draft);
+    assert.deepEqual((await resumed.req(canonical + '/progress')).body.draft, draft);
+    assert.equal((await resumed.req('/api/admin/problems', 'PUT', { problem: firstSpec, revision: null }, admin)).status, 409);
+    await app.close();
+    app = null;
+    const archived = new DatabaseSync(file, { readOnly: true });
+    try {
+      const versions = archived.prepare('SELECT id, revision, spec FROM problem_versions WHERE id = ? ORDER BY revision').all('minimum-rotation');
+      assert.deepEqual(versions.map(row => [row.id, row.revision, JSON.parse(row.spec).id]),
+        [['minimum-rotation', 1, 'minimum-rotation'], ['minimum-rotation', 2, 'minimum-rotation']]);
+    } finally { archived.close(); }
+  } finally {
+    if (app) await app.close();
+    for (const suffix of ['', '-wal', '-shm']) rmSync(file + suffix, { force: true });
+    rmdirSync(directory);
+  }
+});
 
 test('启动入口隔离选手站点和本机后台', async () => {
   const cli = spawn(process.execPath, [fileURLToPath(new URL('../server/index.mjs', import.meta.url))], {

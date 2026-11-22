@@ -10,7 +10,7 @@ const operations = [
 
 export const minimumRotationProblem = {
   version: 1,
-  id: 'tianjin-2018-minimum-rotation',
+  id: 'minimum-rotation',
   title: '2018',
   statement: [
     '如图，在每个小正方形边长为 $1$ 的网格中，$\\triangle ABC$ 的顶点 $A$、$B$、$C$ 均在格点上。',

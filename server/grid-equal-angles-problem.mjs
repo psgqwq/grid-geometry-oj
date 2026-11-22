@@ -13,7 +13,7 @@ const construction = [
 
 export const equalAngles2019Problem = {
   version: 1,
-  id: 'grid-equal-angles-2019',
+  id: 'equal-angles',
   title: '2019',
   statement: [
     '如图，在每个小正方形边长为 $1$ 的网格中，$\\triangle ABC$ 的顶点 $A$ 在格点上，$B$ 是小正方形边的中点，$\\angle ABC=50^\\circ$，$\\angle BAC=30^\\circ$。经过 $A$、$B$ 两点的圆的圆心在线段 $AC$ 上。',
