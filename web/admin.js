@@ -79,12 +79,13 @@ function button(name, fn, className = 'secondary') {
 
 export async function mountAdmin(container, { alreadyAuthenticated = false } = {}) {
   container.className = 'admin-page';
+  document.querySelector('.topbar .brand').insertAdjacentHTML('afterbegin', icon('mark'));
   if (alreadyAuthenticated) {
     editor(container, null, await api('/api/admin/problems'));
     return;
   }
-  const auth = node('section', 'card login-card');
-  auth.append(node('h1', '', '题目编辑器'), node('p', 'muted', '使用服务端配置的管理员密钥登录。'));
+  const auth = node('section', 'admin-login');
+  auth.append(node('h1', '', '题目编辑器'));
   const form = node('form');
   const secret = node('input');
   secret.type = 'password';
@@ -111,31 +112,40 @@ export async function mountAdmin(container, { alreadyAuthenticated = false } = {
 
 function editor(container, key, entries) {
   container.innerHTML = `
-    <div class="admin-title"><div><h1>题目编辑器</h1><p class="muted">配置初始图形和判题方式。保存后可在题目列表里设置显示和顺序。</p></div>
+    <div class="admin-title"><h1>题目编辑器</h1>
       <div class="admin-actions"><button class="secondary" id="new-problem">新建题目</button><button class="secondary" id="admin-preview">预览</button><button class="primary" id="save-problem">保存题目</button></div>
     </div>
     <p id="admin-feedback" class="feedback" role="status" hidden></p>
     <div class="editor-layout">
-      <section class="card editor-form">
+      <aside class="editor-library">
         <label class="field"><span>打开题目</span><select id="published"></select></label>
         <details class="problem-manager" open>
           <summary>题目显示与排序</summary>
           <fieldset id="manager-actions" aria-label="管理题目列表"><div id="managed-problems"></div></fieldset>
         </details>
+      </aside>
+      <section class="editor-form">
         <nav class="editor-tabs" aria-label="题目设置">
           <button data-tab="text">题面</button><button data-tab="geometry">初始图形</button><button data-tab="judge">判题设置</button>
         </nav>
         <div id="fields"></div>
       </section>
-      <section class="card editor-preview">
-        <div class="board-head"><div><h2>选手视图预览</h2><p id="preview-help">点击「预览」检查题面和初始图形。</p></div><button id="preview-fit" class="icon-button" aria-label="重置视图">${icon('fit')}</button></div>
+      <section class="editor-preview">
+        <div class="board-head"><h2>选手视图</h2><button id="preview-fit" class="icon-button" aria-label="重置视图" title="重置视图">${icon('fit')}</button></div>
+        <p id="preview-help" class="muted">点击「预览」检查题面和初始图形。</p>
         <div class="prose preview-statement" id="preview-statement"></div>
         <div id="preview-board" class="board-viewport"></div>
       </section>
     </div>`;
   const $ = selector => container.querySelector(selector);
+  const header = document.querySelector('.topbar');
+  header.insertBefore($('.admin-title'), header.querySelector('nav'));
   const fields = $('#fields');
   const select = $('#published');
+  const library = $('.problem-manager');
+  const narrowEditor = matchMedia('(max-width: 1120px)');
+  library.open = !narrowEditor.matches;
+  narrowEditor.addEventListener('change', () => { library.open = !narrowEditor.matches; });
   const board = mountBoard($('#preview-board'), { pick() {}, changeView() {}, hover() {} });
   let current = null, p = blank(), tab = 'text', busy = false;
   let judgingMode, conditions, targets;
@@ -149,7 +159,7 @@ function editor(container, key, entries) {
 
   function setBusy(value) {
     busy = value;
-    for (const button of container.querySelectorAll('.admin-actions button')) button.disabled = value;
+    for (const button of header.querySelectorAll('.admin-actions button')) button.disabled = value;
     select.disabled = value;
     $('#manager-actions').disabled = value;
   }
@@ -160,18 +170,25 @@ function editor(container, key, entries) {
     for (const [index, entry] of entries.entries()) {
       const item = node('div', 'managed-problem');
       item.dataset.managedProblem = entry.problem.id;
+      if (entry === current) item.setAttribute('aria-current', 'true');
       const name = button(entry.problem.title, () => load(entry), 'text-button managed-title');
+      name.title = entry.problem.title;
       const state = node('span', entry.published ? 'published-state' : 'muted', entry.published ? '已显示' : '已隐藏');
       const actions = node('div', 'managed-actions');
-      const up = button('上移', () => void moveProblem(index, -1), 'text-button');
-      const down = button('下移', () => void moveProblem(index, 1), 'text-button');
+      const up = button('', () => void moveProblem(index, -1), 'icon-button move-up');
+      const down = button('', () => void moveProblem(index, 1), 'icon-button');
+      up.innerHTML = down.innerHTML = icon('chevron');
+      up.title = '上移';
+      down.title = '下移';
       up.setAttribute('aria-label', '上移 ' + entry.problem.title);
       down.setAttribute('aria-label', '下移 ' + entry.problem.title);
       up.disabled = index === 0;
       down.disabled = index === entries.length - 1;
-      const visibility = button(entry.published ? '隐藏' : '显示', () => void toggleVisibility(entry));
+      const visibility = button('', () => void toggleVisibility(entry), 'icon-button');
+      visibility.innerHTML = icon(entry.published ? 'eye' : 'hidden');
+      visibility.title = entry.published ? '隐藏' : '显示';
       visibility.dataset.visibility = '';
-      visibility.setAttribute('aria-label', visibility.textContent + ' ' + entry.problem.title);
+      visibility.setAttribute('aria-label', visibility.title + ' ' + entry.problem.title);
       actions.append(state, up, down, visibility);
       item.append(name, actions);
       managed.append(item);
@@ -230,11 +247,15 @@ function editor(container, key, entries) {
     tab = 'text';
     updateList();
     render();
+    fields.scrollTop = 0;
+    if (narrowEditor.matches) library.open = false;
     status();
+    board.setProblem(null);
     board.setScene({ objects: [] });
     $('#preview-statement').replaceChildren();
     $('#preview-help').textContent = '点击「预览」检查题面和初始图形。';
     $('#preview-help').hidden = false;
+    if (current) void action(false, true);
   }
 
   const textField = (name, target, key, options) => label(name, input(target[key], value => { target[key] = value; }, options));
@@ -470,11 +491,11 @@ function editor(container, key, entries) {
     }
   }
 
-  async function action(save) {
+  async function action(save, opening = false) {
     if (busy) return;
     setBusy(true);
     const snapshot = problemSnapshot();
-    status(save ? '正在保存…' : '正在校验图形…', 'notice');
+    if (!opening) status(save ? '正在保存…' : '正在校验图形…', 'notice');
     try {
       if (save) {
         const result = await api('/api/admin/problems', {
@@ -497,19 +518,23 @@ function editor(container, key, entries) {
         board.setProblem(snapshot);
         board.setScene({ objects: result.objects });
         $('#preview-help').hidden = true;
-        status('预览已更新。', 'success');
+        status(opening ? '' : '预览已更新。', 'success');
       }
     } catch (error) { status(error.message, 'error'); }
     finally { setBusy(false); }
   }
 
   select.addEventListener('change', () => load(entries.find(row => row.problem.id === select.value)));
-  $('#new-problem').addEventListener('click', () => load(null));
-  $('#admin-preview').addEventListener('click', () => void action(false));
-  $('#save-problem').addEventListener('click', () => void action(true));
+  header.querySelector('#new-problem').addEventListener('click', () => load(null));
+  header.querySelector('#admin-preview').addEventListener('click', () => void action(false));
+  header.querySelector('#save-problem').addEventListener('click', () => void action(true));
   $('#preview-fit').addEventListener('click', () => board.fit());
   for (const button of container.querySelectorAll('[data-tab]')) {
-    button.addEventListener('click', () => { tab = button.dataset.tab; render(); });
+    button.addEventListener('click', () => {
+      tab = button.dataset.tab;
+      render();
+      fields.scrollTop = 0;
+    });
   }
   load(entries[0]);
 }

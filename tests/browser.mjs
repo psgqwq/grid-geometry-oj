@@ -108,6 +108,11 @@ try {
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   }
 
+  async function press(key, modifiers = 0) {
+    await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, modifiers });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers });
+  }
+
   async function click(selector) {
     const coords = await evaluate(`(() => {
       const element = document.querySelector(${JSON.stringify(selector)});
@@ -142,13 +147,34 @@ try {
   assert.ok(await has('.topbar[hidden]'));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.tools > button')].map(button => button.dataset.mode)"),
     ['select', 'line', 'intersect', 'free']);
+  const desktopBoard = await boardBounds();
+  await click('#close-sidebar');
+  await waitFor(() => evaluate(`document.querySelector('#board svg').viewBox.baseVal.width === innerWidth`), '展开画板');
+  assert.ok((await boardBounds())[2] > desktopBoard[2]);
+  await click('#open-sidebar');
+  await waitFor(() => evaluate(`document.querySelector('#board svg').viewBox.baseVal.width === Math.round(${desktopBoard[2]})`), '恢复画板');
+  assert.deepEqual(await boardBounds(), desktopBoard);
+  for (const [key, tool] of [['l', 'line'], ['x', 'intersect'], ['v', 'select'], ['f', 'free']]) {
+    await press(key);
+    assert.ok(await has(`button[data-mode="${tool}"][aria-pressed="true"]`));
+  }
+  assert.ok(await has('#free-targets:not([hidden])'));
+  await press('Escape');
+  assert.ok(await has('#free-targets[hidden]'));
+  await press('Escape');
+  assert.ok(await has('button[data-mode="select"][aria-pressed="true"]'));
+  const [ax, ay] = await world(4, 3);
+  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ax, y: ay });
+  await waitFor(() => has('.known-row.on-board [aria-label="隐藏 A"]'), '画板悬停联动已知对象');
+  await click('.known-choice[title="A"]');
+  await waitText('#feedback', 'A · 点');
+  assert.ok(await has('#board .snap-stroke.is-dot'));
   await mode('line');
   await at(.35, 4.55);
   await waitText('#feedback', '未选中可用对象');
   assert.ok((await text('#step-count')).startsWith('0 /'));
   assert.equal(await has(object('s1')), false);
 
-  const desktopBoard = await boardBounds();
   await mode('free');
   assert.ok(await has('.tools #free-targets:not([hidden])'));
   assert.deepEqual(await boardBounds(), desktopBoard);
@@ -175,6 +201,10 @@ try {
   await click('#undo');
   await step(2);
   await click('#redo');
+  await step(3);
+  await press('z', 2);
+  await step(2);
+  await press('y', 2);
   await step(3);
   await click('[data-step="0"]');
   await step(0);
@@ -303,7 +333,13 @@ try {
   await click('[data-free-target="grid"]');
   await at(6.2, 4.4);
   await step(6);
-  await click('.attempts summary');
+  await click('#show-attempts');
+  assert.ok(await has('#history[hidden]'));
+  assert.equal(await evaluate('document.querySelectorAll(".attempt-row").length'), 2);
+  assert.deepEqual(await boardBounds(), desktopBoard);
+  await click('#show-history');
+  assert.ok(await has('#history:not([hidden])'));
+  await click('#show-attempts');
   await click('.attempt-row:first-child .restore-attempt');
   assert.ok(await has('#restore-dialog[open]'));
   await click('#restore-dialog [value="cancel"]');
@@ -314,6 +350,7 @@ try {
   assert.equal(await has(object('s6')), false);
   assert.equal(await has('#redo:disabled'), true);
   await waitText('#save-status', '进度已恢复');
+  assert.ok(await has('#show-history[aria-pressed="true"]'));
   if (process.env.OJ_SCREENSHOTS) {
     const result = await call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(work, 'desktop.png'), Buffer.from(result.data, 'base64'));
@@ -321,6 +358,17 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   await waitFor(() => evaluate('window.innerWidth === 390'), '窄屏布局');
   const narrowBoard = await boardBounds();
+  await waitText('#tool-hint', '轻点');
+  await click('#toggle-statement');
+  assert.ok((await boardBounds())[3] > narrowBoard[3]);
+  await click('#toggle-statement');
+  assert.deepEqual(await boardBounds(), narrowBoard);
+  await click('#toggle-records');
+  assert.ok(await has('#toggle-records[aria-expanded="true"]'));
+  assert.ok(await has('#records #save-status'));
+  assert.deepEqual(await boardBounds(), narrowBoard);
+  await click('#close-records');
+  assert.ok(await has('#toggle-records[aria-expanded="false"]'));
   await mode('free');
   assert.ok(await has('#free-targets:not([hidden])'));
   assert.deepEqual(await boardBounds(), narrowBoard);
@@ -328,15 +376,31 @@ try {
   await click('[data-free-target="line"]');
   assert.ok(await has('#free-targets[hidden]'));
   assert.deepEqual(await boardBounds(), narrowBoard);
+  await click('#toggle-records');
+  await at(2, 1.4);
+  assert.ok(await has('#toggle-records[aria-expanded="false"]'));
+  await step(5);
+  assert.deepEqual(await boardBounds(), narrowBoard);
   if (process.env.OJ_SCREENSHOTS) {
     const narrow = await call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(work, 'mobile.png'), Buffer.from(narrow.data, 'base64'));
   }
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: false });
+  await waitFor(() => evaluate('window.innerWidth === 320'), '手机小屏布局');
+  assert.ok(await evaluate(`['.toolbar','.answers','.problem-nav'].every(selector => {
+    const el = document.querySelector(selector);
+    return el.scrollWidth <= el.clientWidth;
+  })`));
+  const smallBoard = await boardBounds();
+  await mode('select');
+  await click('#submit');
+  await waitFor(() => has('.board-footer #verdict.AC:not([hidden])'), '手机判题反馈');
+  assert.deepEqual(await boardBounds(), smallBoard);
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.reload');
   await ready();
   await waitFor(() => has('[data-role="N"].filled'), '答案点刷新恢复');
-  assert.equal(await text('#attempt-count'), '(2)');
+  assert.equal(await text('#attempt-count'), '(3)');
 
   const published = await fetch(adminAddress + '/api/admin/problems', {
     method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
@@ -351,7 +415,7 @@ try {
   await click('#restore-dialog [value="restore"]');
   await step(5);
   assert.ok(await has(object('s5')));
-  assert.equal(await text('#attempt-count'), '(2)');
+  assert.equal(await text('#attempt-count'), '(3)');
 
   await call('Page.navigate', { url: adminAddress + '/admin' });
   await waitFor(() => has('form input[type="password"]'), '管理员登录');
@@ -464,6 +528,13 @@ try {
     const middle = arc.getPointAtLength(length / 2);
     return middle.y < arc.getPointAtLength(0).y && middle.y < arc.getPointAtLength(length).y;
   })()`));
+  await click('#previous-problem');
+  await waitText('#problem-title', equilateralChordProblem.title);
+  await ready();
+  await click('#next-problem');
+  await waitText('#problem-title', semicircleAngleProblem.title);
+  await ready();
+  assert.ok(await has('#next-problem:disabled'));
   assert.deepEqual(session.exceptions, [], '浏览器脚本错误');
   console.log('浏览器端到端通过：选手作图与评测、历史恢复、后台显示排序、绘制参考图及逐步预览。');
 } finally {

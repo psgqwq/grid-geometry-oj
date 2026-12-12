@@ -74,15 +74,24 @@ function math(source, display = false) {
 }
 
 function inline(element, text) {
-  const pattern = /\$([^$\n]+)\$|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
+  const pattern = /\$([^$\n]+)\$([，。、；：？！）》」】]*)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
   let start = 0;
   for (const match of text.matchAll(pattern)) {
+    const [token, tex, punctuation, code, strong, emphasis] = match;
     element.append(text.slice(start, match.index));
-    if (match[1]) element.append(math(match[1]));
-    if (match[2]) element.append(node('code', '', match[2]));
-    if (match[3]) element.append(node('strong', '', match[3]));
-    if (match[4]) element.append(node('em', '', match[4]));
-    start = match.index + match[0].length;
+    if (tex) {
+      const formula = math(tex);
+      // Browsers can otherwise break a line between MathML and Chinese punctuation.
+      if (punctuation) {
+        const unit = node('span', 'math-unit');
+        unit.append(formula, punctuation);
+        element.append(unit);
+      } else element.append(formula);
+    }
+    if (code) element.append(node('code', '', code));
+    if (strong) element.append(node('strong', '', strong));
+    if (emphasis) element.append(node('em', '', emphasis));
+    start = match.index + token.length;
   }
   element.append(text.slice(start));
 }

@@ -91,7 +91,7 @@ function crossingPositions(gridLine, curve) {
     .map(value => ({ [axis]: fixed, [along]: value })).filter(point => onArcSide(point, curve));
 }
 
-export function mountBoard(element, { pick, changeView, hover }) {
+export function mountBoard(element, { pick, changeView, hover, showZoom }) {
   const root = svg('svg', { role: 'img', 'aria-label': '几何画板', 'data-testid': 'geometry-svg' });
   const gridLayer = svg('g'), linesLayer = svg('g'), pointsLayer = svg('g'), overlay = svg('g');
   root.append(gridLayer, linesLayer, pointsLayer, overlay);
@@ -100,6 +100,7 @@ export function mountBoard(element, { pick, changeView, hover }) {
   let view = { x: 0, y: 0, scale: 80 };
   let scene = { objects: [], hidden: [], selected: [], answers: {}, candidates: [], mode: 'select', type: null, freeTarget: null };
   let models = [], grids = [], cursor = null, hovered = null, drag = null, spaceDown = false;
+  let highlighted = null;
 
   const project = p => space(width / 2 + (Number(p.x) - view.x) * view.scale,
     height / 2 - (Number(p.y) - view.y) * view.scale);
@@ -134,21 +135,36 @@ export function mountBoard(element, { pick, changeView, hover }) {
   }
 
   function paintLabels(labels) {
-    const occupied = [];
+    const occupied = labels.map(({ p }) => ({ left: p.x - 6, right: p.x + 6, top: p.y - 6, bottom: p.y + 6 }));
+    const curves = models.filter(model => model.type !== 'Point');
     for (const { p, label, style } of labels.sort((a, b) => a.priority - b.priority)) {
-      const span = [...label].reduce((sum, letter) => sum + (letter.codePointAt(0) > 255 ? 15 : 8.5), 0);
-      const slots = [[9, -9], [9, 17], [-9 - span, -9], [-9 - span, 17]];
+      const span = [...label].reduce((sum, letter) => sum + (letter.codePointAt(0) > 255 ? 17 : style === 'made' ? 8 : 11), 0);
+      const slots = [[10, -9], [-10 - span, -9], [10, 20], [-10 - span, 20],
+        [12, 5], [-12 - span, 5], [-span / 2, -13], [-span / 2, 24]];
+      let best, bestClearance = -1;
       for (const [dx, dy] of slots) {
         const x = p.x + dx, y = p.y + dy;
-        const bounds = { left: x - 2, right: x + span + 2, top: y - 14, bottom: y + 3 };
+        const bounds = { left: x - 2, right: x + span + 2, top: y - 15, bottom: y + 4 };
         if (bounds.left < 0 || bounds.top < 0 || bounds.right > width || bounds.bottom > height) continue;
         if (occupied.some(b => bounds.left < b.right && b.left < bounds.right && bounds.top < b.bottom && b.top < bounds.bottom)) continue;
-        const text = svg('text', { x, y, class: 'point-label ' + style });
-        text.textContent = label;
-        pointsLayer.append(text);
-        occupied.push(bounds);
-        break;
+        const center = space(x + span / 2, y - 5);
+        let clearance = 12;
+        for (const curve of curves) {
+          const gap = curve.ends ? distanceToSegment(center, curve.ends) : distance(center, nearestOnCircle(center, curve));
+          clearance = Math.min(clearance, gap);
+          if (clearance <= bestClearance) break;
+        }
+        if (clearance > bestClearance) {
+          best = { x, y, bounds };
+          bestClearance = clearance;
+        }
+        if (bestClearance >= 12) break;
       }
+      if (!best) continue;
+      const text = svg('text', { x: best.x, y: best.y, class: 'point-label ' + style });
+      text.textContent = label;
+      pointsLayer.append(text);
+      occupied.push(best.bounds);
     }
   }
 
@@ -189,6 +205,7 @@ export function mountBoard(element, { pick, changeView, hover }) {
 
   function paint() {
     if (!problem || width <= 0 || height <= 0) return;
+    showZoom?.(Math.round(view.scale / fittedScale() * 100));
     gridLayer.replaceChildren();
     linesLayer.replaceChildren();
     pointsLayer.replaceChildren();
@@ -245,6 +262,10 @@ export function mountBoard(element, { pick, changeView, hover }) {
 
   function paintOverlay() {
     overlay.replaceChildren();
+    if (highlighted) {
+      const model = models.find(item => item.id === highlighted);
+      if (model) overlay.append(modelElement(model, { class: `snap-stroke ${model.type === 'Point' ? 'is-dot' : ''}` }));
+    }
     for (const id of scene.selected) {
       let model = [...models, ...grids].find(m => m.id === id);
       if (!model && id.startsWith('gp:')) {
@@ -378,13 +399,18 @@ export function mountBoard(element, { pick, changeView, hover }) {
     paintOverlay();
   }
 
+  function fittedScale() {
+    const bounds = problem.view;
+    return clamp(Math.min((width - 32) / (bounds.xMax - bounds.xMin), (height - 32) / (bounds.yMax - bounds.yMin)), 0.005, 5000);
+  }
+
   function fit(announce = true) {
     fits = true;
     if (!problem || !width || !height) return;
     const b = problem.view;
     view = {
       x: (b.xMin + b.xMax) / 2, y: (b.yMin + b.yMax) / 2,
-      scale: clamp(Math.min((width - 32) / (b.xMax - b.xMin), (height - 32) / (b.yMax - b.yMin)), 0.005, 5000),
+      scale: fittedScale(),
     };
     paint();
     if (announce) changeView(null);
@@ -465,7 +491,8 @@ export function mountBoard(element, { pick, changeView, hover }) {
       if (savedView) { view = { ...savedView }; paint(); }
       else fit(false);
     },
-    setScene(next) { scene = { ...scene, ...next }; paint(); },
+    setScene(next) { highlighted = null; scene = { ...scene, ...next }; paint(); },
+    highlight(id) { highlighted = id; paintOverlay(); },
     zoom, fit, nearestCrossingBranch,
     destroy() {
       resize.disconnect();
