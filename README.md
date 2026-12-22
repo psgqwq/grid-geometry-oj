@@ -1,5 +1,7 @@
 # 格点作图
 
+[English overview and reproducible checks](README.en.md)
+
 中学生可以用鼠标完成固定图形的几何作图。作图指令由服务端独立重放，按每题配置的数学条件与容差评测。
 
 ## 启动
